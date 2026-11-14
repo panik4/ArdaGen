@@ -1,8 +1,8 @@
 #pragma once
 #include "ArdaGen.h"
-#include "ArdaPrerequisiteChecker.h"
 #include "ArdaUI/LayerVisualisation.h"
 #include "UI/FwgUI.h"
+#include "utils/ArdaPrerequisiteChecker.h"
 #include <optional>
 #include <string>
 #include <vector>
@@ -25,12 +25,8 @@ protected:
   std::string windowTitle() const override;
   std::string frameTitle() const override;
   void renderSettingsTabs(Fwg::Cfg &cfg) override;
-  virtual void setCivilisationDirty(bool dirty);
-  bool redoDevelopment = false;
-  bool redoPopulation = false;
-  bool redoTopography = false;
-  bool redoCulture = false;
-  bool redoLocations = false;
+  virtual void onCivilisationUpdated();
+  void onProjectLoaded() override;
   bool resetSelection = false;
   LanguageGenerator languageGenerator;
   std::shared_ptr<Arda::ArdaRegion> getSelectedRegion();
@@ -46,8 +42,8 @@ public:
   void showPopulationTab(Fwg::Cfg &cfg);
   void showTopographyTab(Fwg::Cfg &cfg);
   void showLocationTab(Fwg::Cfg &cfg);
-  void showNavmeshTab(Fwg::Cfg &cfg);
+  void showNavmeshTab();
   void showCultureTab(Fwg::Cfg &cfg);
-  void showReligionTab(Fwg::Cfg &cfg);
+  void showReligionTab();
 };
 } // namespace Arda

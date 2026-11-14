@@ -122,93 +122,127 @@ renderVisualLayers(ArdaGen &generator, const int width, const int height,
 
     switch (type) {
     case VisualLayerType::HEIGHTMAP:
+      if (!generator.hasHeightmapData(config))
+        return {};
       layers.push_back(
           {Fwg::Gfx::displayHeightMap(generator.terrainData.detailedHeightMap,
                                       visualizationContext),
            info.weight});
       break;
     case VisualLayerType::LANDFORMS:
+      if (!generator.hasLandformsData(config))
+        return {};
       layers.push_back(
           {Fwg::Gfx::landFormMap(generator.terrainData, config.terrainConfig,
                                  terrainContext),
            info.weight});
       break;
     case VisualLayerType::TOPOGRAPHY:
+      if (!generator.hasAltitudeData(config))
+        return {};
       layers.push_back({Fwg::Gfx::topographyMap(generator.terrainData.altitudes,
                                                 width, height),
                         info.weight});
       break;
     case VisualLayerType::NORMALMAP:
+      if (!generator.hasShadingData(config))
+        return {};
       layers.push_back(
           {Fwg::Gfx::displaySobelMap(generator.terrainData.sobelData,
                                      visualizationContext),
            info.weight});
       break;
     case VisualLayerType::INCLINATION:
+      if (!generator.hasInclinationData(config))
+        return {};
       layers.push_back(
           {Fwg::Gfx::displayHeightMap(generator.terrainData.inclination,
                                       visualizationContext),
            info.weight});
       break;
     case VisualLayerType::RELSURROUNDINGS:
+      if (!generator.hasDistanceData(config))
+        return {};
       layers.push_back(
           {Fwg::Gfx::displayHeightMap(generator.terrainData.distance,
                                       visualizationContext),
            info.weight});
       break;
     case VisualLayerType::HUMIDITY:
+      if (!generator.hasHumidityData(config))
+        return {};
       layers.push_back({Fwg::Gfx::Climate::displayHumidity(
                             generator.climateData, climateContext),
                         info.weight});
       break;
     case VisualLayerType::TEMPERATURE:
-      layers.push_back(
-          {Fwg::Gfx::Climate::displayTemperature(
-               generator.climateData, config.climateConfig, climateContext),
-           info.weight});
+      if (!generator.hasTemperatureData(config))
+        return {};
+      layers.push_back({Fwg::Gfx::Climate::displayTemperature(
+                            generator.climateData, climateContext),
+                        info.weight});
       break;
     case VisualLayerType::CLIMATE:
+      if (!generator.hasClimateClassificationData(config))
+        return {};
       layers.push_back({Fwg::Gfx::Climate::displayClimate(
                             generator.climateData, false, config.climateConfig,
                             climateContext),
                         info.weight});
       break;
     case VisualLayerType::TREECLIMATE:
+      if (!generator.hasClimateClassificationData(config) ||
+          !generator.hasForestsData(config))
+        return {};
       layers.push_back({Fwg::Gfx::Climate::displayClimate(
                             generator.climateData, true, config.climateConfig,
                             climateContext),
                         info.weight});
       break;
     case VisualLayerType::TREEDENSITY:
+      if (!generator.hasForestsData(config))
+        return {};
       layers.push_back({Fwg::Gfx::Climate::displayTreeDensity(
                             generator.climateData, climateContext),
                         info.weight});
       break;
     case VisualLayerType::HABITABILITY:
+      if (!generator.hasHabitabilityData(config))
+        return {};
       layers.push_back(
           {Fwg::Gfx::displayHabitability(generator.climateData.habitabilities,
                                          climateContext),
            info.weight});
       break;
     case VisualLayerType::ARABLELAND:
+      if (!generator.hasArableLandData(config))
+        return {};
       layers.push_back({Fwg::Gfx::Climate::displayArableLand(
                             generator.climateData, climateContext),
                         info.weight});
       break;
     case VisualLayerType::SUPERSEGMENTS:
+      if (!generator.hasSuperSegmentsData(config))
+        return {};
       layers.push_back({Fwg::Gfx::Segments::displaySuperSegments(
                             generator.areaData.superSegments, areaContext),
                         info.weight});
       break;
     case VisualLayerType::SEGMENTS:
+      if (!generator.hasSegmentsData(config))
+        return {};
       layers.push_back({Fwg::Gfx::Segments::displaySegments(
                             generator.areaData.segments, areaContext),
                         info.weight});
       break;
     case VisualLayerType::PROVINCES:
+      if (!generator.hasProvinceImageData(config))
+        return {};
       layers.push_back({generator.provinceMap, info.weight});
       break;
     case VisualLayerType::REGIONS:
+      if (!generator.hasRegionImageData(config))
+        return {};
       layers.push_back({generator.regionMap, info.weight});
       break;
     case VisualLayerType::PROVINCE_BORDERS:
@@ -222,30 +256,42 @@ renderVisualLayers(ArdaGen &generator, const int width, const int height,
                         info.weight});
       break;
     case VisualLayerType::CONTINENTS:
+      if (!generator.hasContinentsData(config))
+        return {};
       layers.push_back({Fwg::Gfx::simpleContinents(
                             generator.areaData.continents,
                             generator.areaData.seaBodies, areaContext),
                         info.weight});
       break;
     case VisualLayerType::POPULATION:
+      if (!generator.hasPopulationData())
+        return {};
       layers.push_back(
           {Arda::Gfx::displayPopulation(generator.ardaData.areaData.provinces),
            info.weight});
       break;
     case VisualLayerType::DEVELOPMENT:
+      if (!generator.hasDevelopmentData())
+        return {};
       layers.push_back(
           {Arda::Gfx::displayDevelopment(generator.ardaData.areaData.provinces),
            info.weight});
       break;
     case VisualLayerType::LOCATIONS:
+      if (!generator.hasLocationData() || !generator.hasWorldImageData(config))
+        return {};
       layers.push_back({Arda::Gfx::displayLocations(generator.areaData.regions,
                                                     generator.worldMap),
                         info.weight});
       break;
     case VisualLayerType::WORLD_MAP:
+      if (!generator.hasWorldImageData(config))
+        return {};
       layers.push_back({generator.worldMap, info.weight});
       break;
     case VisualLayerType::CIVILISATION_MAP:
+      if (!generator.hasWorldImageData(config))
+        return {};
       layers.push_back(
           {Fwg::Gfx::displayWorldCivilisationMap(
                generator.climateData, generator.provinceMap, generator.worldMap,
@@ -258,22 +304,28 @@ renderVisualLayers(ArdaGen &generator, const int width, const int height,
            generator.countryMap.size() != config.processingArea) &&
           generator.worldMap.width() == width &&
           generator.worldMap.height() == height &&
-          generator.worldMap.size() == config.processingArea) {
+          generator.hasWorldImageData(config)) {
         generator.visualiseCountries(generator.countryMap, generator.worldMap);
       }
       layers.push_back({generator.countryMap, info.weight});
       break;
     case VisualLayerType::CULTUREGROUPS:
+      if (!generator.hasCultureData())
+        return {};
       layers.push_back({Arda::Gfx::displayCultureGroups(
                             generator.ardaData.areaData.provinces),
                         info.weight});
       break;
     case VisualLayerType::CULTURES:
+      if (!generator.hasCultureData())
+        return {};
       layers.push_back(
           {Arda::Gfx::displayCultures(generator.ardaData.areaData.provinces),
            info.weight});
       break;
     case VisualLayerType::RELIGIONS:
+      if (!generator.hasCultureData())
+        return {};
       layers.push_back(
           {Arda::Gfx::displayReligions(generator.ardaData.areaData.provinces),
            info.weight});

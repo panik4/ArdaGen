@@ -1,4 +1,5 @@
 #include "ArdaUI/ArdaUI.h"
+#include "utils/ContainerUtils.h"
 #include <algorithm>
 
 #include <filesystem>
@@ -16,8 +17,8 @@ std::string ArdaUI::windowTitle() const { return "ArdaGen 0.11.1"; }
 std::string ArdaUI::frameTitle() const { return "ArdaGen"; }
 
 void ArdaUI::renderSettingsTabs(Fwg::Cfg &cfg) {
-  defaultTabs(cfg, currentGenerator());
   automapAreas();
+  defaultTabs(cfg, currentGenerator());
   showCivilizationTab(cfg);
   overview(cfg);
 }
@@ -30,13 +31,12 @@ int ArdaUI::shiny(std::shared_ptr<Arda::ArdaGen> &ardaGen) {
   return runApplication();
 }
 
-void ArdaUI::setCivilisationDirty(bool dirty) {
-  redoDevelopment = dirty;
-  redoPopulation = dirty;
-  redoTopography = dirty;
-  redoCulture = dirty;
-  redoLocations = dirty;
+void ArdaUI::onCivilisationUpdated() {
+  resetMapSelection();
+  uiContext.imageContext.resetTexture();
 }
+
+void ArdaUI::onProjectLoaded() { onCivilisationUpdated(); }
 
 void ArdaUI::automapAreas() {
   if (uiContext.generationContext.modifiedAreas &&
@@ -45,63 +45,21 @@ void ArdaUI::automapAreas() {
     currentGenerator().mapRegions();
     currentGenerator().mapContinents();
     uiContext.generationContext.modifiedAreas = false;
-    setCivilisationDirty(true);
+    onCivilisationUpdated();
   }
 }
 
 bool ArdaUI::scenarioGenReady(bool printIssue) {
-  bool ready = true;
-
-  auto &generator = currentGenerator();
-
-  if (!generator.terrainData.detailedHeightMap.size()) {
-    if (printIssue)
-      Fwg::Utils::Logging::logLine("Detailed heightmap is missing.");
-    ready = false;
-  }
-
-  if (!generator.climateMap.initialised()) {
-    if (printIssue)
-      Fwg::Utils::Logging::logLine("Climate map not initialised.");
-    ready = false;
-  }
-
-  if (!generator.provinceMap.initialised()) {
-    if (printIssue)
-      Fwg::Utils::Logging::logLine("Province map not initialised.");
-    ready = false;
-  }
-
-  if (!generator.regionMap.initialised()) {
-    if (printIssue)
-      Fwg::Utils::Logging::logLine("Region map not initialised.");
-    ready = false;
-  }
-
-  if (!generator.worldMap.initialised()) {
-    if (printIssue)
-      Fwg::Utils::Logging::logLine("World map not initialised.");
-    ready = false;
-  }
-
-  if (!generator.areaData.provinces.size()) {
-    if (printIssue)
-      Fwg::Utils::Logging::logLine("No provinces defined.");
-    ready = false;
-  }
-
-  if (!generator.areaData.regions.size()) {
-    if (printIssue)
-      Fwg::Utils::Logging::logLine("No regions defined.");
-    ready = false;
-  }
-
-  return ready;
+  const auto prerequisites = Arda::PrerequisiteChecker::canPrepareScenario(
+      currentGenerator(), Fwg::Cfg::Values());
+  if (printIssue)
+    prerequisites.logMissing("preparing scenario generation");
+  return prerequisites.ready();
 }
 
 void ArdaUI::showCivilizationTab(Fwg::Cfg &cfg) {
   if (Fwg::UI::Elements::BeginMainTabItem(
-          "Civilisation", redoCulture || redoDevelopment || redoPopulation)) {
+          "Civilisation", !currentGenerator().hasCivilisationData())) {
     if (uiContext.tabSwitchEvent()) {
       uiContext.imageContext.resetTexture();
     }
@@ -134,31 +92,16 @@ void ArdaUI::showCivilizationTab(Fwg::Cfg &cfg) {
     // scoping the guard to ensure only the button is disabled, not the whole
     // tab, so the user can still edit parameters and go through tabs
     {
-      auto guard = Fwg::UI::PrerequisiteChecker::require(
-          {Fwg::UI::PrerequisiteChecker::climate(
-               currentGenerator().climateData),
-           Fwg::UI::PrerequisiteChecker::landforms(
-               currentGenerator().terrainData),
-           Fwg::UI::PrerequisiteChecker::habitability(
-               currentGenerator().climateData),
-           Fwg::UI::PrerequisiteChecker::superSegments(
-               currentGenerator().areaData),
-           Fwg::UI::PrerequisiteChecker::segments(currentGenerator().areaData),
-           Fwg::UI::PrerequisiteChecker::provinces(currentGenerator().areaData),
-           Fwg::UI::PrerequisiteChecker::regions(currentGenerator().areaData),
-           Fwg::UI::PrerequisiteChecker::continents(
-               currentGenerator().areaData)});
+      Fwg::UI::PrerequisiteGuard guard{
+          Arda::PrerequisiteChecker::canGenerateCivilisation(currentGenerator(),
+                                                             cfg)};
       if (guard.ready()) {
         if (Fwg::UI::Elements::AutomationStepButton(
                 "Generate all civilisation data automatically")) {
           uiContext.asyncContext.runAsync(
-              [this]() {
-                currentGenerator().genCivilisationData();
-                return true;
-              },
-              [this](Fwg::UI::TaskResult::Outcome outcome) {
-                setCivilisationDirty(outcome ==
-                                     Fwg::UI::TaskResult::Outcome::Failure);
+              [this]() { return currentGenerator().genCivilisationData(); },
+              [this](Fwg::UI::TaskResult::Outcome) {
+                onCivilisationUpdated();
               });
         }
       }
@@ -181,32 +124,26 @@ void ArdaUI::showCivilizationTab(Fwg::Cfg &cfg) {
 }
 
 void ArdaUI::showDevelopmentTab(Fwg::Cfg &cfg) {
-  if (Fwg::UI::Elements::BeginSubTabItem("Development", redoDevelopment)) {
+  if (Fwg::UI::Elements::BeginSubTabItem(
+          "Development", !currentGenerator().hasDevelopmentData())) {
     if (uiContext.tabSwitchEvent(true)) {
       uiContext.imageContext.updateImage(
-          0, Arda::Gfx::displayDevelopment(
-                 currentGenerator().ardaData.areaData.provinces));
-      uiContext.imageContext.updateImage(1, currentGenerator().worldMap);
+          0, currentGenerator().hasDevelopmentData()
+                 ? Arda::Gfx::displayDevelopment(
+                       currentGenerator().ardaData.areaData.provinces)
+                 : Fwg::Gfx::Image{});
+      uiContext.imageContext.updateImage(
+          1, currentGenerator().hasWorldImageData(cfg)
+                 ? currentGenerator().worldMap
+                 : Fwg::Gfx::Image{});
     }
-    auto guard = Fwg::UI::PrerequisiteChecker::require(
-        {Fwg::UI::PrerequisiteChecker::climate(currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::landforms(
-             currentGenerator().terrainData),
-         Fwg::UI::PrerequisiteChecker::habitability(
-             currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::superSegments(
-             currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::segments(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::provinces(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::regions(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::continents(
-             currentGenerator().areaData)});
+    Fwg::UI::PrerequisiteGuard guard{
+        Arda::PrerequisiteChecker::canLoadDevelopment(currentGenerator())};
     if (guard.ready()) {
       if (uiContext.triggeredDrag) {
         uiContext.triggeredDrag = false;
         currentGenerator().loadDevelopment(cfg, uiContext.draggedFile);
         uiContext.imageContext.resetTexture();
-        redoDevelopment = false;
       }
 
       ImGui::SeparatorText("Continent Development Modifiers");
@@ -227,73 +164,68 @@ void ArdaUI::showDevelopmentTab(Fwg::Cfg &cfg) {
 
       ImGui::Spacing();
 
-      if (Fwg::UI::Elements::Button("Generate with Random Modifiers", false,
-                                    ImVec2(250, 0))) {
-        currentGenerator().ardaConfig.civilizationConfig.randomDevelopment =
-            true;
-        uiContext.asyncContext.runAsync(
-            [&cfg, this]() { return currentGenerator().genDevelopment(cfg); },
-            [this](Fwg::UI::TaskResult::Outcome outcome) {
-              redoDevelopment =
-                  outcome == Fwg::UI::TaskResult::Outcome::Failure;
-            });
-      }
-
-      ImGui::SameLine();
-
-      if (Fwg::UI::Elements::ImportantStepButton(
-              "Generate with Current Modifiers", ImVec2(250, 0))) {
-        uiContext.asyncContext.runAsync(
-            [&cfg, this]() {
-              currentGenerator()
-                  .ardaConfig.civilizationConfig.randomDevelopment = false;
-              return currentGenerator().genDevelopment(cfg);
-            },
-            [this](Fwg::UI::TaskResult::Outcome outcome) {
-              redoDevelopment =
-                  outcome == Fwg::UI::TaskResult::Outcome::Failure;
-            });
-      }
-
-      ImGui::Spacing();
-      ImGui::SeparatorText("Edit Selected Continent");
-
-      // get the clicked state
-      auto modifiableState = getSelectedRegion();
-      if (modifiableState != nullptr && modifiableState->continentID >= 0 &&
-          modifiableState->continentID <
-              currentGenerator().ardaData.areaData.continents.size()) {
-        ImGui::TextWrapped("Click a continent in the image and then modify the "
-                           "base development modifiers.");
-
-        auto continent =
-            currentGenerator()
-                .ardaData.areaData.continents[modifiableState->continentID];
-
-        {
-          Fwg::UI::Elements::GridLayout grid(2, scaled(250.0f), scaled(12.0f));
-
-          grid.AddText("Selected Continent", "%d",
-                       modifiableState->continentID);
-
-          if (grid.AddInputDouble("Development Modifier",
-                                  &continent->developmentModifier, 0.0, 10.0)) {
-            uiContext.asyncContext.runAsync(
-                [&cfg, this]() {
-                  currentGenerator()
-                      .ardaConfig.civilizationConfig.randomDevelopment = false;
-                  return currentGenerator().genDevelopment(cfg);
-                },
-                [this](Fwg::UI::TaskResult::Outcome outcome) {
-                  redoDevelopment =
-                      outcome == Fwg::UI::TaskResult::Outcome::Failure;
-                });
-          }
+      {
+        Fwg::UI::PrerequisiteGuard generationGuard{
+            Arda::PrerequisiteChecker::canGenerateDevelopment(
+                currentGenerator(), cfg)};
+        if (Fwg::UI::Elements::Button("Generate with Random Modifiers", false,
+                                      ImVec2(250, 0))) {
+          currentGenerator().ardaConfig.civilizationConfig.randomDevelopment =
+              true;
+          uiContext.asyncContext.runAsync([&cfg, this]() {
+            return currentGenerator().genDevelopment(cfg);
+          });
         }
-      } else {
-        ImGui::TextColored(
-            ImVec4(0.8f, 0.8f, 0.2f, 1.0f),
-            "No continent selected. Click on a continent to select it.");
+
+        ImGui::SameLine();
+
+        if (Fwg::UI::Elements::ImportantStepButton(
+                "Generate with Current Modifiers", ImVec2(250, 0))) {
+          uiContext.asyncContext.runAsync([&cfg, this]() {
+            currentGenerator().ardaConfig.civilizationConfig.randomDevelopment =
+                false;
+            return currentGenerator().genDevelopment(cfg);
+          });
+        }
+
+        ImGui::Spacing();
+        ImGui::SeparatorText("Edit Selected Continent");
+
+        // get the clicked state
+        auto modifiableState = getSelectedRegion();
+        if (modifiableState != nullptr && modifiableState->continentID >= 0 &&
+            modifiableState->continentID <
+                currentGenerator().ardaData.areaData.continents.size()) {
+          ImGui::TextWrapped(
+              "Click a continent in the image and then modify the "
+              "base development modifiers.");
+
+          auto continent =
+              currentGenerator()
+                  .ardaData.areaData.continents[modifiableState->continentID];
+
+          {
+            Fwg::UI::Elements::GridLayout grid(2, scaled(250.0f),
+                                               scaled(12.0f));
+
+            grid.AddText("Selected Continent", "%d",
+                         modifiableState->continentID);
+
+            if (grid.AddInputDouble("Development Modifier",
+                                    &continent->developmentModifier, 0.0,
+                                    10.0)) {
+              uiContext.asyncContext.runAsync([&cfg, this]() {
+                currentGenerator()
+                    .ardaConfig.civilizationConfig.randomDevelopment = false;
+                return currentGenerator().genDevelopment(cfg);
+              });
+            }
+          }
+        } else {
+          ImGui::TextColored(
+              ImVec4(0.8f, 0.8f, 0.2f, 1.0f),
+              "No continent selected. Click on a continent to select it.");
+        }
       }
     }
     ImGui::EndTabItem();
@@ -301,12 +233,18 @@ void ArdaUI::showDevelopmentTab(Fwg::Cfg &cfg) {
 }
 
 void ArdaUI::showPopulationTab(Fwg::Cfg &cfg) {
-  if (Fwg::UI::Elements::BeginSubTabItem("Population", redoPopulation)) {
+  if (Fwg::UI::Elements::BeginSubTabItem(
+          "Population", !currentGenerator().hasPopulationData())) {
     if (uiContext.tabSwitchEvent()) {
       uiContext.imageContext.updateImage(
-          0, Arda::Gfx::displayPopulation(
-                 currentGenerator().ardaData.areaData.provinces));
-      uiContext.imageContext.updateImage(1, currentGenerator().worldMap);
+          0, currentGenerator().hasPopulationData()
+                 ? Arda::Gfx::displayPopulation(
+                       currentGenerator().ardaData.areaData.provinces)
+                 : Fwg::Gfx::Image{});
+      uiContext.imageContext.updateImage(
+          1, currentGenerator().hasWorldImageData(cfg)
+                 ? currentGenerator().worldMap
+                 : Fwg::Gfx::Image{});
     }
 
     ImGui::SeparatorText("Population Configuration");
@@ -332,27 +270,18 @@ void ArdaUI::showPopulationTab(Fwg::Cfg &cfg) {
 
     ImGui::Spacing();
 
-    auto guard = Fwg::UI::PrerequisiteChecker::require(
-        {Fwg::UI::PrerequisiteChecker::climate(currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::landforms(
-             currentGenerator().terrainData),
-         Fwg::UI::PrerequisiteChecker::habitability(
-             currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::superSegments(
-             currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::segments(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::provinces(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::regions(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::continents(
-             currentGenerator().areaData)});
+    Fwg::UI::PrerequisiteGuard guard{
+        Arda::PrerequisiteChecker::canLoadPopulation(currentGenerator())};
     if (guard.ready()) {
-      if (Fwg::UI::Elements::ImportantStepButton("Generate Population",
-                                                 ImVec2(220, 0))) {
-        uiContext.asyncContext.runAsync(
-            [&cfg, this]() { return currentGenerator().genPopulation(cfg); },
-            [this](Fwg::UI::TaskResult::Outcome outcome) {
-              redoPopulation = outcome == Fwg::UI::TaskResult::Outcome::Failure;
-            });
+      {
+        Fwg::UI::PrerequisiteGuard populationGuard{
+            Arda::PrerequisiteChecker::canGeneratePopulation(currentGenerator(),
+                                                             cfg)};
+        if (Fwg::UI::Elements::ImportantStepButton("Generate Population",
+                                                   ImVec2(220, 0))) {
+          uiContext.asyncContext.runAsync(
+              [this]() { return currentGenerator().genPopulation(); });
+        }
       }
 
       ImGui::Spacing();
@@ -364,11 +293,8 @@ void ArdaUI::showPopulationTab(Fwg::Cfg &cfg) {
 
       if (uiContext.triggeredDrag) {
         uiContext.triggeredDrag = false;
-        currentGenerator().loadPopulation(
-            cfg, Fwg::IO::Reader::readGenericImage(uiContext.draggedFile,
-                                                   cfg.imageReadContext()));
+        currentGenerator().loadPopulation(cfg, uiContext.draggedFile);
         uiContext.imageContext.resetTexture();
-        redoPopulation = false;
       }
     }
     ImGui::EndTabItem();
@@ -376,39 +302,32 @@ void ArdaUI::showPopulationTab(Fwg::Cfg &cfg) {
 }
 
 void ArdaUI::showTopographyTab(Fwg::Cfg &cfg) {
-  if (Fwg::UI::Elements::BeginSubTabItem("Topography", redoTopography)) {
+  if (Fwg::UI::Elements::BeginSubTabItem(
+          "Topography", !currentGenerator().hasNaturalFeaturesData())) {
     if (uiContext.tabSwitchEvent()) {
       uiContext.imageContext.updateImage(
-          0, Arda::Gfx::displayTopography(currentGenerator().ardaData.civLayer,
-                                          currentGenerator().worldMap));
+          0, currentGenerator().hasNaturalFeaturesData() &&
+                     currentGenerator().hasWorldImageData(cfg)
+                 ? Arda::Gfx::displayTopography(
+                       currentGenerator().ardaData.civLayer,
+                       currentGenerator().worldMap)
+                 : Fwg::Gfx::Image{});
       uiContext.imageContext.updateImage(1, Fwg::Gfx::Image());
     }
-    auto guard = Fwg::UI::PrerequisiteChecker::require(
-        {Fwg::UI::PrerequisiteChecker::climate(currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::landforms(
-             currentGenerator().terrainData),
-         Fwg::UI::PrerequisiteChecker::habitability(
-             currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::superSegments(
-             currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::segments(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::provinces(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::regions(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::continents(
-             currentGenerator().areaData)});
+    Fwg::UI::PrerequisiteGuard guard{
+        Arda::PrerequisiteChecker::canLoadNaturalFeatures(currentGenerator())};
     if (guard.ready()) {
       ImGui::SeparatorText("Natural Features Generation");
 
-      if (Fwg::UI::Elements::ImportantStepButton("Generate Natural Features",
-                                                 ImVec2(220, 0))) {
-        uiContext.asyncContext.runAsync(
-            [this]() {
-              currentGenerator().genNaturalFeatures();
-              return true;
-            },
-            [this](Fwg::UI::TaskResult::Outcome outcome) {
-              redoTopography = outcome == Fwg::UI::TaskResult::Outcome::Failure;
-            });
+      {
+        Fwg::UI::PrerequisiteGuard generationGuard{
+            Arda::PrerequisiteChecker::canGenerateNaturalFeatures(
+                currentGenerator())};
+        if (Fwg::UI::Elements::ImportantStepButton("Generate Natural Features",
+                                                   ImVec2(220, 0))) {
+          uiContext.asyncContext.runAsync(
+              [this]() { return currentGenerator().genNaturalFeatures(); });
+        }
       }
 
       ImGui::Spacing();
@@ -420,12 +339,8 @@ void ArdaUI::showTopographyTab(Fwg::Cfg &cfg) {
 
       if (uiContext.triggeredDrag) {
         uiContext.triggeredDrag = false;
-        const bool loaded = currentGenerator().loadNaturalFeatures(
-            cfg, Fwg::IO::Reader::readGenericImage(uiContext.draggedFile,
-                                                   cfg.imageReadContext()));
+        currentGenerator().loadNaturalFeatures(cfg, uiContext.draggedFile);
         uiContext.imageContext.resetTexture();
-        if (loaded)
-          redoTopography = false;
       }
     }
     ImGui::EndTabItem();
@@ -433,15 +348,23 @@ void ArdaUI::showTopographyTab(Fwg::Cfg &cfg) {
 }
 
 void ArdaUI::showLocationTab(Fwg::Cfg &cfg) {
-  if (Fwg::UI::Elements::BeginSubTabItem("Locations", redoLocations)) {
+  if (Fwg::UI::Elements::BeginSubTabItem(
+          "Locations", !currentGenerator().hasLocationData())) {
     if (uiContext.tabSwitchEvent()) {
       uiContext.imageContext.updateImage(
-          0, Arda::Gfx::displayLocations(currentGenerator().areaData.regions,
-                                         currentGenerator().worldMap));
+          0,
+          currentGenerator().hasLocationData() &&
+                  currentGenerator().hasWorldImageData(cfg)
+              ? Arda::Gfx::displayLocations(currentGenerator().areaData.regions,
+                                            currentGenerator().worldMap)
+              : Fwg::Gfx::Image{});
       uiContext.imageContext.updateImage(
-          0, Arda::Gfx::displayConnections(currentGenerator().areaData.regions,
-                                           currentGenerator().locationMap));
-      uiContext.imageContext.updateImage(1, Fwg::Gfx::Image());
+          1, currentGenerator().hasLocationData() &&
+                     currentGenerator().hasWorldImageData(cfg)
+                 ? Arda::Gfx::displayConnections(
+                       currentGenerator().areaData.regions,
+                       uiContext.imageContext.activeImages[0])
+                 : Fwg::Gfx::Image{});
     }
 
     ImGui::SeparatorText("Location Configuration");
@@ -460,45 +383,35 @@ void ArdaUI::showLocationTab(Fwg::Cfg &cfg) {
 
     ImGui::Spacing();
 
-    auto guard = Fwg::UI::PrerequisiteChecker::require(
-        {Fwg::UI::PrerequisiteChecker::climate(currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::landforms(
-             currentGenerator().terrainData),
-         Fwg::UI::PrerequisiteChecker::habitability(
-             currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::superSegments(
-             currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::segments(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::provinces(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::regions(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::continents(
-             currentGenerator().areaData)});
+    Fwg::UI::PrerequisiteGuard guard{
+        Arda::PrerequisiteChecker::canLoadLocations(currentGenerator())};
 
     ImGui::SeparatorText("Location Management");
 
     if (guard.ready()) {
-      if (Fwg::UI::Elements::Button("Clear All Locations", false,
-                                    ImVec2(200, 0))) {
-        uiContext.asyncContext.runAsync(
-            [this]() {
-              currentGenerator().clearLocations();
-              return true;
-            },
-            [this](Fwg::UI::TaskResult::Outcome) { redoLocations = true; });
+      {
+        Fwg::UI::PrerequisiteGuard clearGuard{
+            Arda::PrerequisiteChecker::canClearLocations(currentGenerator())};
+        if (Fwg::UI::Elements::Button("Clear All Locations", false,
+                                      ImVec2(200, 0))) {
+          uiContext.asyncContext.runAsync([this]() {
+            currentGenerator().clearLocations();
+            return true;
+          });
+        }
       }
 
       ImGui::SameLine();
 
-      if (Fwg::UI::Elements::ImportantStepButton("Generate All Locations",
-                                                 ImVec2(200, 0))) {
-        uiContext.asyncContext.runAsync(
-            [this]() {
-              currentGenerator().genLocations();
-              return true;
-            },
-            [this](Fwg::UI::TaskResult::Outcome outcome) {
-              redoLocations = outcome == Fwg::UI::TaskResult::Outcome::Failure;
-            });
+      {
+        Fwg::UI::PrerequisiteGuard generationGuard{
+            Arda::PrerequisiteChecker::canGenerateLocations(currentGenerator(),
+                                                            cfg)};
+        if (Fwg::UI::Elements::ImportantStepButton("Generate All Locations",
+                                                   ImVec2(200, 0))) {
+          uiContext.asyncContext.runAsync(
+              [this]() { return currentGenerator().genLocations(); });
+        }
       }
 
       ImGui::Spacing();
@@ -520,16 +433,13 @@ void ArdaUI::showLocationTab(Fwg::Cfg &cfg) {
                 {"Generate Forests", Fwg::Civilization::LocationType::Forest}};
 
         for (auto &[label, type] : genButtons) {
+          Fwg::UI::PrerequisiteGuard categoryGuard{
+              Arda::PrerequisiteChecker::canGenerateLocationType(
+                  currentGenerator(), cfg, type)};
           if (ImGui::Button(label, ImVec2(-1, 0))) {
-            uiContext.asyncContext.runAsync(
-                [this, type]() {
-                  currentGenerator().genLocationType(type);
-                  return true;
-                },
-                [this](Fwg::UI::TaskResult::Outcome outcome) {
-                  redoLocations =
-                      outcome == Fwg::UI::TaskResult::Outcome::Failure;
-                });
+            uiContext.asyncContext.runAsync([this, type]() {
+              return currentGenerator().genLocationType(type);
+            });
           }
         }
 
@@ -543,10 +453,7 @@ void ArdaUI::showLocationTab(Fwg::Cfg &cfg) {
 
       if (uiContext.triggeredDrag) {
         uiContext.triggeredDrag = false;
-        const bool loaded =
-            currentGenerator().loadLocations(Fwg::IO::Reader::readGenericImage(
-                uiContext.draggedFile, cfg.imageReadContext()));
-        redoLocations = !loaded;
+        currentGenerator().loadLocations(uiContext.draggedFile);
         uiContext.imageContext.resetTexture();
       }
     }
@@ -554,7 +461,7 @@ void ArdaUI::showLocationTab(Fwg::Cfg &cfg) {
   }
 }
 
-void ArdaUI::showNavmeshTab(Fwg::Cfg &cfg) {
+void ArdaUI::showNavmeshTab() {
   if (Fwg::UI::Elements::BeginSubTabItem("Navmesh")) {
     if (uiContext.tabSwitchEvent()) {
       uiContext.imageContext.updateImage(
@@ -565,7 +472,7 @@ void ArdaUI::showNavmeshTab(Fwg::Cfg &cfg) {
 
     ImGui::SeparatorText("Navmesh Generation");
 
-    if (currentGenerator().regionMap.initialised() &&
+    if (currentGenerator().hasRegionImageData(Fwg::Cfg::Values()) &&
         currentGenerator().locationMap.initialised()) {
       // if (ImGui::Button("Generate Navmesh")) {
       //   uiContext.asyncContext.runAsync([this]() {
@@ -611,7 +518,7 @@ bool ShowDatasetPopup(const char *popupLabel,
 
       // Toggle on click
       if (ImGui::Selectable(key.c_str(), isActive,
-                            ImGuiSelectableFlags_DontClosePopups)) {
+                            ImGuiSelectableFlags_NoAutoClosePopups)) {
         if (isActive) {
           activeDatasets.erase(key);
         } else {
@@ -635,41 +542,30 @@ bool ShowDatasetPopup(const char *popupLabel,
 }
 
 void ArdaUI::showCultureTab(Fwg::Cfg &cfg) {
-  if (Fwg::UI::Elements::BeginSubTabItem("Culture", redoCulture)) {
+  if (Fwg::UI::Elements::BeginSubTabItem(
+          "Culture", !currentGenerator().hasCultureData())) {
     static std::string cultureGroupStatePath =
         Fwg::Cfg::Values().mapsPath + "world/cultureGroups.txt";
     static std::string cultureGroupStateStatus;
     if (uiContext.tabSwitchEvent(true)) {
       uiContext.imageContext.updateImage(
-          0, Arda::Gfx::displayCultureGroups(
-                 currentGenerator().ardaData.areaData.provinces));
+          0, currentGenerator().hasCultureData()
+                 ? Arda::Gfx::displayCultureGroups(
+                       currentGenerator().ardaData.areaData.provinces)
+                 : Fwg::Gfx::Image{});
       uiContext.imageContext.updateImage(1, Fwg::Gfx::Image());
     }
-    auto guard = Fwg::UI::PrerequisiteChecker::require(
-        {Fwg::UI::PrerequisiteChecker::climate(currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::landforms(
-             currentGenerator().terrainData),
-         Fwg::UI::PrerequisiteChecker::habitability(
-             currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::superSegments(
-             currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::segments(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::provinces(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::regions(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::continents(
-             currentGenerator().areaData)});
+    Fwg::UI::PrerequisiteGuard guard{
+        Arda::PrerequisiteChecker::canLoadCultures(currentGenerator())};
     if (guard.ready()) {
-      if (Fwg::UI::Elements::ImportantStepButton("Generate Culture Data",
-                                                 ImVec2(220, 0))) {
-        uiContext.asyncContext.runAsync(
-            [this]() {
-              currentGenerator().genEconomyData();
-              currentGenerator().genCultureData();
-              return true;
-            },
-            [this](Fwg::UI::TaskResult::Outcome outcome) {
-              redoCulture = outcome == Fwg::UI::TaskResult::Outcome::Failure;
-            });
+      {
+        Fwg::UI::PrerequisiteGuard generationGuard{
+            Arda::PrerequisiteChecker::canGenerateCultures(currentGenerator())};
+        if (Fwg::UI::Elements::ImportantStepButton("Generate Culture Data",
+                                                   ImVec2(220, 0))) {
+          uiContext.asyncContext.runAsync(
+              [this]() { return currentGenerator().genCultureData(); });
+        }
       }
 
       ImGui::Spacing();
@@ -769,8 +665,9 @@ void ArdaUI::showCultureTab(Fwg::Cfg &cfg) {
               }
               auto newLanguageGroup = std::make_shared<LanguageGroup>(
                   languageGenerator.generateLanguageGroup(
-                      cultureGroup->getCultures().size(), datasetsToUse,
-                      Fwg::Cfg::Values().mapSeed));
+                      Fwg::Utils::Containers::checkedSizeToInt(
+                          cultureGroup->getCultures().size()),
+                      datasetsToUse, Fwg::Cfg::Values().mapSeed));
               cultureGroup->setLanguageGroup(newLanguageGroup);
             }
           } else {
@@ -787,14 +684,11 @@ void ArdaUI::showCultureTab(Fwg::Cfg &cfg) {
       ImGui::SeparatorText("Load Custom Cultures");
 
       if (uiContext.triggeredDrag) {
-        const auto inputImage = Fwg::IO::Reader::readGenericImage(
-            uiContext.draggedFile, cfg.imageReadContext());
-        if (currentGenerator().loadCultures(inputImage)) {
+        if (currentGenerator().loadCultures(uiContext.draggedFile)) {
           uiContext.imageContext.updateImage(
               0, Arda::Gfx::displayCultureGroups(
                      currentGenerator().ardaData.areaData.provinces));
           uiContext.imageContext.updateImage(1, Fwg::Gfx::Image());
-          redoCulture = false;
         }
         uiContext.triggeredDrag = false;
         uiContext.imageContext.resetTexture();
@@ -805,24 +699,35 @@ void ArdaUI::showCultureTab(Fwg::Cfg &cfg) {
       ImGui::SetNextItemWidth(scaled(360.0f));
       ImGui::InputText("##cultureGroupStatePath", &cultureGroupStatePath);
       ImGui::SameLine();
-      if (ImGui::Button("Save State")) {
-        cultureGroupStateStatus =
-            currentGenerator().saveCultureGroupState(cultureGroupStatePath)
-                ? "Culture-group state saved."
-                : "Could not save culture-group state.";
+      {
+        Fwg::UI::PrerequisiteGuard saveGuard{
+            Arda::PrerequisiteChecker::canSaveCultureGroupState(
+                currentGenerator())};
+        if (ImGui::Button("Save State")) {
+          cultureGroupStateStatus =
+              currentGenerator().saveCultureGroupState(cultureGroupStatePath)
+                  ? "Culture-group state saved."
+                  : "Could not save culture-group state.";
+        }
       }
       ImGui::SameLine();
-      if (ImGui::Button("Load State")) {
-        if (currentGenerator().loadCultureGroupState(cultureGroupStatePath)) {
-          uiContext.imageContext.updateImage(
-              0, Arda::Gfx::displayCultureGroups(
-                     currentGenerator().ardaData.areaData.provinces));
-          uiContext.imageContext.resetTexture();
-          resetSelection = true;
-          cultureGroupStateStatus = "Culture-group state loaded.";
-        } else {
-          cultureGroupStateStatus = "Could not load state; check the file and "
-                                    "current culture groups.";
+      {
+        Fwg::UI::PrerequisiteGuard loadGuard{
+            Arda::PrerequisiteChecker::canLoadCultureGroupState(
+                currentGenerator())};
+        if (ImGui::Button("Load State")) {
+          if (currentGenerator().loadCultureGroupState(cultureGroupStatePath)) {
+            uiContext.imageContext.updateImage(
+                0, Arda::Gfx::displayCultureGroups(
+                       currentGenerator().ardaData.areaData.provinces));
+            uiContext.imageContext.resetTexture();
+            resetSelection = true;
+            cultureGroupStateStatus = "Culture-group state loaded.";
+          } else {
+            cultureGroupStateStatus =
+                "Could not load state; check the file and "
+                "current culture groups.";
+          }
         }
       }
       if (!cultureGroupStateStatus.empty())
@@ -832,7 +737,7 @@ void ArdaUI::showCultureTab(Fwg::Cfg &cfg) {
   }
 }
 
-void ArdaUI::showReligionTab(Fwg::Cfg &cfg) {
+void ArdaUI::showReligionTab() {
   if (Fwg::UI::Elements::BeginSubTabItem("Religion")) {
     if (uiContext.tabSwitchEvent()) {
       uiContext.imageContext.updateImage(
@@ -840,19 +745,8 @@ void ArdaUI::showReligionTab(Fwg::Cfg &cfg) {
                  currentGenerator().ardaData.areaData.provinces));
       uiContext.imageContext.updateImage(1, Fwg::Gfx::Image());
     }
-    auto guard = Fwg::UI::PrerequisiteChecker::require(
-        {Fwg::UI::PrerequisiteChecker::climate(currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::landforms(
-             currentGenerator().terrainData),
-         Fwg::UI::PrerequisiteChecker::habitability(
-             currentGenerator().climateData),
-         Fwg::UI::PrerequisiteChecker::superSegments(
-             currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::segments(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::provinces(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::regions(currentGenerator().areaData),
-         Fwg::UI::PrerequisiteChecker::continents(
-             currentGenerator().areaData)});
+    Fwg::UI::PrerequisiteGuard guard{Fwg::PrerequisiteChecker::check(
+        {Arda::PrerequisiteChecker::mappedAreas(currentGenerator())})};
     if (guard.ready()) {
 
       if (uiContext.triggeredDrag) {
@@ -868,10 +762,14 @@ void ArdaUI::overview(Fwg::Cfg &cfg) {
   if (Fwg::UI::Elements::BeginMainTabItem("Overview")) {
     if (uiContext.tabSwitchEvent()) {
       uiContext.imageContext.updateImage(
-          0, Fwg::Gfx::displayWorldCivilisationMap(
-                 currentGenerator().climateData, currentGenerator().provinceMap,
-                 currentGenerator().worldMap, currentGenerator().regionMap, "",
-                 cfg.visualizationContext()));
+          0,
+          currentGenerator().hasWorldImageData(cfg)
+              ? Fwg::Gfx::displayWorldCivilisationMap(
+                    currentGenerator().climateData,
+                    currentGenerator().provinceMap, currentGenerator().worldMap,
+                    currentGenerator().regionMap, "",
+                    cfg.visualizationContext())
+              : Fwg::Gfx::Image{});
       uiContext.imageContext.updateImage(1, Fwg::Gfx::Image());
     }
 
