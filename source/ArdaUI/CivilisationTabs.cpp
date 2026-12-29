@@ -1,5 +1,4 @@
 #include "ArdaUI/ArdaUI.h"
-#include <misc/cpp/imgui_stdlib.h>
 
 namespace Arda {
 
@@ -85,7 +84,6 @@ void ArdaUI::showCivilizationTab(Fwg::Cfg &cfg) {
 void ArdaUI::showDevelopmentTab(Fwg::Cfg &cfg) {
   if (Fwg::UI::Elements::BeginSubTabItem(
           "Development", !currentGenerator().hasDevelopmentData())) {
-    uiContext.helpContext.showHelpTextBox("Development");
     if (uiContext.tabSwitchEvent(true)) {
       uiContext.imageContext.updateImage(
           0, currentGenerator().hasDevelopmentData()
@@ -97,6 +95,7 @@ void ArdaUI::showDevelopmentTab(Fwg::Cfg &cfg) {
                  ? Arda::Gfx::displayWorldMap(currentGenerator(), cfg)
                  : Fwg::Gfx::Image{});
     }
+    uiContext.helpContext.showHelpTextBox("Development");
     Fwg::UI::PrerequisiteGuard guard{
         Arda::PrerequisiteChecker::canLoadDevelopment(currentGenerator())};
     if (guard.ready()) {
@@ -196,7 +195,6 @@ void ArdaUI::showDevelopmentTab(Fwg::Cfg &cfg) {
 void ArdaUI::showPopulationTab(Fwg::Cfg &cfg) {
   if (Fwg::UI::Elements::BeginSubTabItem(
           "Population", !currentGenerator().hasPopulationData())) {
-    uiContext.helpContext.showHelpTextBox("Population");
     if (uiContext.tabSwitchEvent()) {
       uiContext.imageContext.updateImage(
           0, currentGenerator().hasPopulationData()
@@ -209,6 +207,7 @@ void ArdaUI::showPopulationTab(Fwg::Cfg &cfg) {
                  : Fwg::Gfx::Image{});
     }
 
+    uiContext.helpContext.showHelpTextBox("Population");
     ImGui::SeparatorText("Population Configuration");
 
     {
@@ -314,7 +313,6 @@ void ArdaUI::showTopographyTab(Fwg::Cfg &cfg) {
 void ArdaUI::showLocationTab(Fwg::Cfg &cfg) {
   if (Fwg::UI::Elements::BeginSubTabItem(
           "Locations", !currentGenerator().hasLocationData())) {
-    uiContext.helpContext.showHelpTextBox("Locations");
     if (uiContext.tabSwitchEvent()) {
       uiContext.imageContext.updateImage(
           0, currentGenerator().hasLocationData() &&
@@ -331,6 +329,7 @@ void ArdaUI::showLocationTab(Fwg::Cfg &cfg) {
                        uiContext.imageContext.activeImages[0])
                  : Fwg::Gfx::Image{});
     }
+    uiContext.helpContext.showHelpTextBox("Locations");
 
     ImGui::SeparatorText("Location Configuration");
 

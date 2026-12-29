@@ -76,9 +76,9 @@ int ArdaUI::showStrategicRegionTab(Fwg::Cfg &cfg) {
 
     ImGui::Checkbox("Ignore strategic region validation failures",
                     &generator->ignoreStrategicRegionValidationFailures);
-    ImGui::TextWrapped(
-        "Ignores connectivity and land/sea composition failures. "
-        "Exported maps may fail in game.");
+    ImGui::TextWrapped("Retains regions with unresolved centroid, "
+                       "connectivity, or land/sea composition failures. "
+                       "Exported maps may fail in game.");
     ImGui::SeparatorText("Strategic Region Parameters");
 
     {
@@ -89,9 +89,19 @@ int ArdaUI::showStrategicRegionTab(Fwg::Cfg &cfg) {
       grid.AddInputFloat("Min Distance Factor",
                          &generator->ardaConfig.superRegionMinDistanceFactor,
                          0.0f, 10.0f);
+      auto &settings = generator->ardaConfig.strategicRegionSettings;
+      grid.AddInputFloat("Island Area Fraction", &settings.islandAreaFraction,
+                         0.0f, 10.0f);
+      grid.AddInputFloat("Coastal Reach", &settings.coastalReach, 0.0f, 10.0f);
+      grid.AddInputFloat("Island Gap", &settings.islandGap, 0.0f, 10.0f);
+      grid.AddInputFloat("Island Group Extent", &settings.groupExtent, 0.0f,
+                         10.0f);
     }
 
     ImGui::Spacing();
+    ImGui::TextWrapped("Island area is a fraction of target land region area. "
+                       "Distances use its square root. Zero distance disables "
+                       "that operation; zero area promotes every island.");
     Fwg::UI::PrerequisiteGuard guard{
         Arda::PrerequisiteChecker::canGenerateStrategicRegions(
             currentGenerator())};

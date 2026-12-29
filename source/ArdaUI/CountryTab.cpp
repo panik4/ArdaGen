@@ -20,8 +20,12 @@ int ArdaUI::showCountryTab(Fwg::Cfg &cfg) {
                 "dragged in, this example file is used.");
     showCountryEditorControls();
     ImGui::PushItemWidth(scaled(150.0f));
-    ImGui::InputInt("Number of countries",
-                    &currentGenerator().ardaConfig.numCountries);
+    {
+      Fwg::UI::Elements::GridLayout grid(2, scaled(150.0f), scaled(8.0f),
+                                         scaled(150.0f));
+      grid.AddInputInt("Number of countries",
+                       &currentGenerator().ardaConfig.numCountries);
+    }
     Fwg::UI::Areas::areaInputSelector(cfg);
 
     Fwg::UI::PrerequisiteGuard guard{

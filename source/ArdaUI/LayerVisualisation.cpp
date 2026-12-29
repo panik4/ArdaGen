@@ -18,7 +18,7 @@ VisualLayerSettings createVisualLayerSettings() {
   add(VisualLayerType::NORMALMAP, "Normal Map");
   add(VisualLayerType::INCLINATION, "Inclination");
   add(VisualLayerType::RELSURROUNDINGS, "Relative Surroundings");
-  add(VisualLayerType::HUMIDITY, "Humidity");
+  add(VisualLayerType::HUMIDITY, "Annual precipitation (mm/year)");
   add(VisualLayerType::TEMPERATURE, "Temperature");
   add(VisualLayerType::CLIMATE, "Climate");
   add(VisualLayerType::TREECLIMATE, "Tree Climate");
@@ -172,9 +172,9 @@ renderVisualLayers(ArdaGen &generator, const int width, const int height,
            info.weight});
       break;
     case VisualLayerType::HUMIDITY:
-      if (!generator.hasHumidityData(config))
+      if (!generator.hasAnnualPrecipitationData(config))
         return {};
-      layers.push_back({Fwg::Gfx::Climate::displayHumidity(
+      layers.push_back({Fwg::Gfx::Climate::displayAnnualPrecipitation(
                             generator.climateData, climateContext),
                         info.weight});
       break;
@@ -190,7 +190,7 @@ renderVisualLayers(ArdaGen &generator, const int width, const int height,
         return {};
       layers.push_back({Fwg::Gfx::Climate::displayClimate(
                             generator.climateData, false, config.climateConfig,
-                            climateContext),
+                            climateContext, {}),
                         info.weight});
       break;
     case VisualLayerType::TREECLIMATE:

@@ -17,7 +17,7 @@ Fwg::Gfx::Image ArdaUI::readImportImage(const std::string &path,
 
 Arda::ArdaGen &ArdaUI::currentGenerator() { return *standaloneArdaGenerator; }
 
-std::string ArdaUI::windowTitle() const { return "ArdaGen 0.11.1"; }
+std::string ArdaUI::windowTitle() const { return "ArdaGen 0.12.0"; }
 std::string ArdaUI::frameTitle() const { return "ArdaGen"; }
 
 void ArdaUI::renderSettingsTabs(Fwg::Cfg &cfg) {
